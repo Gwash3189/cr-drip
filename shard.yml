@@ -1,5 +1,5 @@
 name: cr-drip
-version: 0.1.0
+version: 0.2.0
 
 authors:
   - Adam Beck <adamb3189@gmail.com>
@@ -10,6 +10,6 @@ license: MIT
 
 description: |
   A lightweight, thread-safe sliding window rate limiting and throttling shard for Crystal
-  with fluent builder, wait budgets, and declarative macro-wrapped instance methods.
+  with fluent builder, wait budgets, and declarative @[Drip::Limit] annotation-wrapped methods.
 
 repository: https://github.com/Gwash3189/cr-drip

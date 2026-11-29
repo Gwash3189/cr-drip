@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/Gwash3189/cr-drip/actions/workflows/ci.yml/badge.svg)](https://github.com/Gwash3189/cr-drip/actions/workflows/ci.yml)
 
-A lightweight, thread-safe sliding window rate limiting and throttling shard for Crystal with fluent builder, wait budgets, and declarative macro-wrapped instance methods. Zero external dependencies.
+A lightweight, thread-safe sliding window rate limiting and throttling shard for Crystal with fluent builder, wait budgets, and declarative `@[Drip::Limit]` annotation-wrapped methods. Zero external dependencies.
 
 ## Features
 
-- **Includes-Based Declarative API**: Wrap instance methods with `drip` or `rate_limit` macros including sliding window durations, wait budgets, fallbacks, and lifecycle hooks.
+- **Annotation-Based Declarative API**: Annotate instance methods with `@[Drip::Limit(...)]` for sliding window durations, wait budgets, interpolated string keys, fallbacks, lifecycle hooks, and per-overload limits.
 - **Fluent Builder API**: Chain `.key()`, `.allow()`, `.per()`, `.wait()`, `.count()`, `.on_limited()`, `.on_throttled()`, and `.work { ... }`.
 - **Direct Function API**: Call `Drip.drip(key, ...)` or `Drip.consume(key, ...)` directly.
 - **First-Class Crystal Durations**: Native support for `Time::Span` (e.g. `2.seconds`, `500.milliseconds`, `1.day`), duration strings (`"500ms"`, `"1s"`, `"1m"`, `"1h"`, `"1d"`), or numeric milliseconds.
 - **Fail-Fast or Wait Budget**: Reject immediately with `Drip::RateLimitError` or configure `wait:` to throttle/queue callers until the next token arrives.
-- **Lifecycle Hooks**: Observe `:limited` and `:throttled` events with custom handlers.
+- **Lifecycle Hooks**: Observe `limited` and `throttled` events with custom handlers.
 - **Thread-Safe**: Monotonic timing (`Time.instant`) with `Mutex` synchronization across concurrent fibers.
 
 ## Installation
@@ -22,7 +22,7 @@ Add it to your `shard.yml`:
 dependencies:
   cr-drip:
     github: Gwash3189/cr-drip
-    version: ~> 0.1.0
+    version: ~> 0.2.0
 ```
 
 Then run:
@@ -39,23 +39,22 @@ require "cr-drip"
 
 ## Usage
 
-### 1. Includes-Based API (Declarative Method Wrapping)
+### 1. Annotation API (`@[Drip::Limit]`)
 
-Include `Drip` into your class to wrap instance methods declaratively:
+Include `Drip` into your class and annotate any instance method with `@[Drip::Limit(...)]`:
 
 ```crystal
 class ApiClient
   include Drip
 
-  drip :fetch_user,
+  @[Drip::Limit(
     allow: 10,
     per: 1.second,
     wait: 500.milliseconds,
-    key: ->(id : String) { "user:#{id}" },
+    key: "user:#{id}",
     fallback: :rate_limit_fallback,
-    on_limited: :alert_limited,
-    on_throttled: :log_throttled
-
+    on: {limited: :alert_limited, throttled: :log_throttled}
+  )]
   def fetch_user(id : String) : String
     # Remote HTTP call or database operation
     "user_#{id}"
@@ -75,7 +74,7 @@ class ApiClient
 end
 ```
 
-The macro `rate_limit` is also available as an alias for `drip`.
+Keys can be an interpolated string (`key: "user:#{id}"`), a proc (`key: ->(id : String) { "user:#{id}" }`), a method symbol (`key: :build_key`), or omitted to default to `ClassName#method_name` (including arguments when present). Top-level `on_limited:` and `on_throttled:` options are also supported alongside `on: {limited: ..., throttled: ...}`. Overloaded methods can each carry their own independent `@[Drip::Limit]` annotation.
 
 ### 2. Fluent Builder API
 
@@ -136,10 +135,11 @@ Drip.reset_all
 | `per` | `Time::Span \| Number \| String` | `1.second` | Duration of the sliding window (`2.seconds`, `500.milliseconds`, `"1s"`, `1000`). |
 | `wait` | `Time::Span \| Number \| String` | `0.seconds` | Maximum time to wait for a token before rejecting. |
 | `count` | `Int32` | `1` | Token cost per invocation. |
-| `key` | `Proc \| Symbol \| String` | `ClassName#method` | Custom rate limit key or key generator. |
+| `key` | `String \| Proc \| Symbol` | `ClassName#method` | Interpolated/static key string, proc, or key generator method. |
 | `fallback` | `Symbol \| Proc` | none | Method or proc invoked when rate limited instead of raising. |
-| `on_limited` | `Symbol \| Proc` | none | Callback invoked when rate limit is exceeded. |
-| `on_throttled` | `Symbol \| Proc` | none | Callback invoked when execution is delayed within wait budget. |
+| `on` | `NamedTuple` | none | Lifecycle hooks (`on: {limited: ..., throttled: ...}`). |
+| `on_limited` | `Symbol \| Proc` | none | Top-level callback invoked when rate limit is exceeded. |
+| `on_throttled` | `Symbol \| Proc` | none | Top-level callback invoked when execution is delayed within wait budget. |
 
 ## Handlers and Fallbacks
 
@@ -163,13 +163,15 @@ def rate_limit_fallback; end
 
 ## Supported Method Shapes
 
-The includes-based macro wraps methods while completely preserving:
+`@[Drip::Limit]` wraps methods while completely preserving:
 - Positional, optional, and default arguments
-- Named arguments and keyword arguments
+- Named arguments and keyword arguments (`*`)
 - Splat (`*args`) and double-splat (`**options`) parameters
 - Yield-based blocks and typed captured blocks
 - Private and protected method visibilities
 - Method names ending in `?` or `!`
+- Return type annotations
+- Per-overload annotations
 
 ## Development
 

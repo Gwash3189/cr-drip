@@ -4,7 +4,7 @@ require "./drip/duration"
 require "./drip/status"
 require "./drip/registry"
 require "./drip/builder"
-require "./drip/macros"
+require "./drip/annotations"
 
 module Drip
   @@default_registry = Registry.new
@@ -14,8 +14,8 @@ module Drip
     @@default_registry
   end
 
-  # Internal direct execution with work block.
-  def self.__execute_drip(
+  # Executes the given work block protected by sliding window rate limiting.
+  def self.drip(
     key : String,
     allow : Int32 = 10,
     per : Time::Span | Number | String = 1.second,
@@ -23,8 +23,8 @@ module Drip
     count : Int32 = 1,
     on_limited : Proc(RateLimitError, String, Nil)? = nil,
     on_throttled : Proc(Time::Span, String, Nil)? = nil,
-    &block : -> T
-  ) : T forall T
+    &
+  )
     per_span = parse_duration(per, "per")
     wait_span = parse_wait(wait)
 
@@ -41,8 +41,8 @@ module Drip
     yield
   end
 
-  # Internal direct execution without work block (consumes token).
-  def self.__execute_drip(
+  # Consumes tokens without executing a work block, returning the rate limit `Status`.
+  def self.drip(
     key : String,
     allow : Int32 = 10,
     per : Time::Span | Number | String = 1.second,
@@ -62,50 +62,6 @@ module Drip
     )
   end
 
-  # Executes the given work block protected by sliding window rate limiting.
-  def self.drip(
-    key : String,
-    allow : Int32 = 10,
-    per : Time::Span | Number | String = 1.second,
-    wait : Time::Span | Number | String = Time::Span.zero,
-    count : Int32 = 1,
-    on_limited : Proc(RateLimitError, String, Nil)? = nil,
-    on_throttled : Proc(Time::Span, String, Nil)? = nil,
-    &block : -> T
-  ) : T forall T
-    __execute_drip(
-      key: key,
-      allow: allow,
-      per: per,
-      wait: wait,
-      count: count,
-      on_limited: on_limited,
-      on_throttled: on_throttled,
-      &block
-    )
-  end
-
-  # Consumes tokens without executing a work block, returning the rate limit `Status`.
-  def self.drip(
-    key : String,
-    allow : Int32 = 10,
-    per : Time::Span | Number | String = 1.second,
-    wait : Time::Span | Number | String = Time::Span.zero,
-    count : Int32 = 1,
-    on_limited : Proc(RateLimitError, String, Nil)? = nil,
-    on_throttled : Proc(Time::Span, String, Nil)? = nil,
-  ) : Status
-    __execute_drip(
-      key: key,
-      allow: allow,
-      per: per,
-      wait: wait,
-      count: count,
-      on_limited: on_limited,
-      on_throttled: on_throttled
-    )
-  end
-
   # Alias for `Drip.drip`.
   def self.rate_limit(
     key : String,
@@ -115,18 +71,19 @@ module Drip
     count : Int32 = 1,
     on_limited : Proc(RateLimitError, String, Nil)? = nil,
     on_throttled : Proc(Time::Span, String, Nil)? = nil,
-    &block : -> T
-  ) : T forall T
-    __execute_drip(
+    &
+  )
+    drip(
       key: key,
       allow: allow,
       per: per,
       wait: wait,
       count: count,
       on_limited: on_limited,
-      on_throttled: on_throttled,
-      &block
-    )
+      on_throttled: on_throttled
+    ) do
+      yield
+    end
   end
 
   # Alias for `Drip.drip` without work block.
@@ -139,7 +96,7 @@ module Drip
     on_limited : Proc(RateLimitError, String, Nil)? = nil,
     on_throttled : Proc(Time::Span, String, Nil)? = nil,
   ) : Status
-    __execute_drip(
+    consume(
       key: key,
       allow: allow,
       per: per,
